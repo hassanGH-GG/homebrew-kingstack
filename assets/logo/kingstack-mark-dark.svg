@@ -1,0 +1,15 @@
+<svg viewBox="0 0 200 260" width="200" height="260" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M50,245 L50,195 L100,170 L100,220 Z" fill="#14171F"/>
+  <path d="M100,170 L100,220 L150,245 L150,195 Z" fill="#1C2029"/>
+  <path d="M50,195 L100,170 L150,195 L100,220 Z" fill="#2A2F3A"/>
+  <path d="M50,178 L50,130 L100,105 L100,153 Z" fill="#525866"/>
+  <path d="M100,105 L100,153 L150,178 L150,130 Z" fill="#6B7280"/>
+  <path d="M50,130 L100,105 L150,130 L100,153 Z" fill="#9CA3B2"/>
+  <path d="M50,113 L50,65 L100,40 L100,88 Z" fill="#9CA3B2"/>
+  <path d="M100,40 L100,88 L150,113 L150,65 Z" fill="#C0C7D0"/>
+  <path d="M50,65 L100,40 L150,65 L100,88 Z" fill="#F5F7FA"/>
+  <path d="M88,42 L100,10 L112,42 Z" fill="#F5F7FA"/>
+  <path d="M63,58 L76,30 L89,54 Z" fill="#E5E8EE"/>
+  <path d="M111,54 L124,30 L137,58 Z" fill="#D0D5DD"/>
+  <path d="M12,215 Q100,95 192,18" stroke="#E5E8EE" stroke-width="3" stroke-linecap="round"/>
+</svg>
