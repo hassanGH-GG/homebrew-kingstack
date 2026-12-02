@@ -11,11 +11,12 @@ $PublicRepo = if ($env:KINGSTACK_PUBLIC_RELEASE_REPO) { $env:KINGSTACK_PUBLIC_RE
 $ReleaseBase = if ($env:KINGSTACK_PUBLIC_RELEASE_BASE_URL) { $env:KINGSTACK_PUBLIC_RELEASE_BASE_URL.TrimEnd("/") } else { "https://github.com/$PublicRepo/releases/download" }
 $ApiUrl = if ($env:KINGSTACK_PUBLIC_RELEASE_API_URL) { $env:KINGSTACK_PUBLIC_RELEASE_API_URL.Trim() } else { "https://api.github.com/repos/$PublicRepo/releases/latest" }
 
-if (($Ref -eq "v1.0.0" -or [string]::IsNullOrWhiteSpace($Ref)) -and $env:KINGSTACK_REF) {
+$UnstampedRef = "@PINNED_" + "REF@"
+if (($Ref -eq $UnstampedRef -or [string]::IsNullOrWhiteSpace($Ref)) -and $env:KINGSTACK_REF) {
     $Ref = $env:KINGSTACK_REF.Trim()
 }
 
-if ($Ref -eq "v1.0.0" -or [string]::IsNullOrWhiteSpace($Ref)) {
+if ($Ref -eq $UnstampedRef -or [string]::IsNullOrWhiteSpace($Ref)) {
     $headers = @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "kingstack-installer" }
     $releaseInfo = Invoke-RestMethod -Uri $ApiUrl -Headers $headers -TimeoutSec 20
     $Ref = ([string]$releaseInfo.tag_name).Trim()

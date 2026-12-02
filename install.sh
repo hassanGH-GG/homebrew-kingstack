@@ -27,6 +27,8 @@ PUBLIC_RELEASE_BASE="${KINGSTACK_PUBLIC_RELEASE_BASE_URL:-https://github.com/has
 DEST="${KINGSTACK_INSTALL_ROOT:-$HOME/.kingstack}"
 # The release workflow stamps the tag into its copy of this script.
 REF="${KINGSTACK_REF:-v1.0.0}"
+UNSTAMPED_REF="@PINNED_"
+UNSTAMPED_REF="${UNSTAMPED_REF}REF@"
 INSTALL_MODE="${KINGSTACK_INSTALL_MODE:-bundle}"
 DRY_RUN=0
 UPSTREAMS_ONLY=0
@@ -241,15 +243,13 @@ download_release_assets() {
 try_download_binary() {
   [ -z "${KINGSTACK_NO_BINARY_DOWNLOAD:-}" ] || return 0
   local dl_ref="$REF"
-  case "$dl_ref" in
-    v1.0.0|"")
-      if [ -f "$CHECKOUT/.release-tag" ]; then
-        dl_ref="$(tr -d '[:space:]' < "$CHECKOUT/.release-tag")"
-      elif [ -f "$CHECKOUT/VERSION" ]; then
-        dl_ref="v$(tr -d '[:space:]' < "$CHECKOUT/VERSION")"
-      fi
-      ;;
-  esac
+  if [ "$dl_ref" = "$UNSTAMPED_REF" ] || [ -z "$dl_ref" ]; then
+    if [ -f "$CHECKOUT/.release-tag" ]; then
+      dl_ref="$(tr -d '[:space:]' < "$CHECKOUT/.release-tag")"
+    elif [ -f "$CHECKOUT/VERSION" ]; then
+      dl_ref="v$(tr -d '[:space:]' < "$CHECKOUT/VERSION")"
+    fi
+  fi
   case "$dl_ref" in
     v[0-9]*) ;;
     *) return 0 ;;
@@ -312,7 +312,7 @@ CHECKOUT="$DEST/checkout"
 if [ "$UPSTREAMS_ONLY" = 1 ]; then
   CHECKOUT="${KINGSTACK_ROOT:-$CHECKOUT}"
 else
-  if [ "$REF" = "v1.0.0" ] || [ -z "$REF" ]; then
+  if [ "$REF" = "$UNSTAMPED_REF" ] || [ -z "$REF" ]; then
     if [ "$INSTALL_MODE" = "bundle" ] || [ -z "$CUSTOM_REPO" ]; then
       latest_tag="$(resolve_latest_public_tag || true)"
       if [ -n "$latest_tag" ]; then
@@ -320,9 +320,9 @@ else
       fi
     fi
   fi
-  case "$REF" in
-    v1.0.0|"") die "pass --ref <tag> (for example v0.14.0) or a full 40-character commit sha" ;;
-  esac
+  if [ "$REF" = "$UNSTAMPED_REF" ] || [ -z "$REF" ]; then
+    die "pass --ref <tag> (for example v0.14.0) or a full 40-character commit sha"
+  fi
   if printf '%s' "$REF" | grep -Eq '^[0-9a-f]{40}$'; then
     [ "$INSTALL_MODE" = "bundle" ] && die "bundle mode requires a release tag vX.Y.Z, not a commit sha"
     clone_at kingstack "$KINGSTACK_REPO" "$REF" "$CHECKOUT"
