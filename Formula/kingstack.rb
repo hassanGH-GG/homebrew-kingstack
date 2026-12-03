@@ -1,23 +1,23 @@
 class Kingstack < Formula
   desc "Keep Claude Code, Codex, Cursor, Muse, OpenCode, and Antigravity on one set of rules"
   homepage "https://github.com/hassanGH-GG/kingstack"
-  version "1.1.1"
+  version "1.2.0"
   license "MIT"
 
-  url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-bundle-v1.1.1.tar.gz"
-  sha256 "4cecaef2ec79294a5e18d4b93fc9b1f0c9acac23409a0ce1ef5d64c93795ea12"
+  url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.2.0/kingstack-bundle-v1.2.0.tar.gz"
+  sha256 "b81801e0f5240ad2eaa76c33eb68ce4bcfc55a63b070f9899568425daf1a9d8a"
 
   on_macos do
     on_arm do
       resource "binary" do
-        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-darwin-arm64"
-        sha256 "a841fd1fbf2511bb1ed063f1f0f701b3c1d410037dd1456550f4e4a475bcd328"
+        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.2.0/kingstack-darwin-arm64"
+        sha256 "6b45292b21f5e0f69a5b5362b6c41c7ec4f92b73260b0f78351e20e7bdc1aae5"
       end
     end
     on_intel do
       resource "binary" do
-        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-darwin-x86_64"
-        sha256 "16cd71fafbca928472041cab0cdfa89318f474422c42245bc7cfb9a5d8e8e202"
+        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.2.0/kingstack-darwin-x86_64"
+        sha256 "234d72bbe995625b7a3cac7338827ca12346a0cd62a46f3779c2882e2329ad9f"
       end
     end
   end

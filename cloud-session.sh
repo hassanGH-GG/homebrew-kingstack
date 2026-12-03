@@ -45,7 +45,14 @@ if [ ! -t 0 ]; then
     payload=$(cat)
 fi
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ "$(basename -- "$script_dir")" = "scripts" ]; then
+    root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+else
+    root="${KINGSTACK_ROOT:-$HOME/kingstack}"
+    mkdir -p "$root"
+    root=$(CDPATH= cd -- "$root" && pwd)
+fi
 parent=$(dirname -- "$root")
 runtime="$HOME/.kingstack"
 mkdir -p "$runtime"
@@ -53,6 +60,8 @@ log="$runtime/cloud-session.log"
 briefing="$root/docs/migration/pre-link-briefing.md"
 kingstack="$root/scripts/kingstack"
 native="$HOME/.$adapter"
+
+CLOUD_BOOT_START_S=$(date +%s 2>/dev/null || echo 0)
 
 say() {
     printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$adapter" "$*" >>"$log"
@@ -102,7 +111,7 @@ asset_api_url() {
 
 download_release_assets() {
     local ref="$1" asset="$2" out_bin="$3" out_sha="$4"
-    local base="${KINGSTACK_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
+    local base="${KINGSTACK_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/kingstack/releases/download}"
     local pub_base="${KINGSTACK_PUBLIC_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
     local token=""
     token="$(read_github_token || true)"
@@ -112,7 +121,7 @@ download_release_assets() {
             && return 0
         rm -f "$out_bin" "$out_sha"
     fi
-    if [ -z "$token" ] && command -v curl >/dev/null 2>&1; then
+    if { [ "${KINGSTACK_PUBLIC_BUNDLE:-0}" = "1" ] || [ ! -e "$root/.git" ] || [ -z "$token" ]; } && command -v curl >/dev/null 2>&1; then
         if curl -fsSL --max-time 25 "$pub_base/$ref/$asset" -o "$out_bin" >>"$log" 2>&1 \
             && curl -fsSL --max-time 15 "$pub_base/$ref/$asset.sha256" -o "$out_sha" >>"$log" 2>&1; then
             return 0
@@ -158,35 +167,100 @@ download_release_assets() {
         && curl -fsSL --max-time 15 "$base/$ref/$asset.sha256" -o "$out_sha" >>"$log" 2>&1
 }
 
-download_public_bundle_if_requested() {
-    local want_ref="${KINGSTACK_CLOUD_BUNDLE_REF:-}"
-    if [ -z "$want_ref" ] && [ ! -f "$root/VERSION" ] && [ -z "$(read_github_token || true)" ]; then
-        local api_url="${KINGSTACK_PUBLIC_RELEASE_API_URL:-https://api.github.com/repos/hassanGH-GG/homebrew-kingstack/releases/latest}"
-        want_ref="$(curl -fsSL --max-time 15 -H "Accept: application/vnd.github+json" "$api_url" 2>>"$log" \
-            | tr '{},' '\n\n\n' | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+BUNDLE_UPDATED=0
+
+resolve_latest_public_tag() {
+    if [ -n "${KINGSTACK_PUBLIC_RELEASE_API_URL:-}" ]; then
+        curl -fsSL --max-time 15 -H "Accept: application/vnd.github+json" "$KINGSTACK_PUBLIC_RELEASE_API_URL" 2>>"$log" \
+            | tr '{},' '\n\n\n' | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true
+        return 0
     fi
-    [ -n "$want_ref" ] || return 0
+    local latest_url="${KINGSTACK_PUBLIC_RELEASE_LATEST_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/latest}"
+    local loc="" tag=""
+    # Prefer the GitHub web 302 redirect (Location: .../releases/tag/vX.Y.Z).
+    # api.github.com caps unauthenticated traffic at 60 req/hr per IP, which
+    # shared cloud NAT egress pools exhaust with HTTP 403.
+    loc="$(curl -fsSI --max-time 15 "$latest_url" 2>>"$log" \
+        | awk 'tolower($1)=="location:" {loc=$2} END {print loc}' | tr -d '\r\n' || true)"
+    case "$loc" in
+        */releases/tag/*)
+            tag="${loc##*/releases/tag/}"
+            tag="${tag%%\?*}"
+            tag="${tag%%#*}"
+            if [ -n "$tag" ]; then
+                printf '%s\n' "$tag"
+                return 0
+            fi
+            ;;
+    esac
+    loc="$(curl -fsSL --max-time 15 -o /dev/null -w '%{url_effective}' "$latest_url" 2>>"$log" || true)"
+    case "$loc" in
+        */releases/tag/*)
+            tag="${loc##*/releases/tag/}"
+            tag="${tag%%\?*}"
+            tag="${tag%%#*}"
+            if [ -n "$tag" ]; then
+                printf '%s\n' "$tag"
+                return 0
+            fi
+            ;;
+    esac
+    local api_url="https://api.github.com/repos/hassanGH-GG/homebrew-kingstack/releases/latest"
+    curl -fsSL --max-time 15 -H "Accept: application/vnd.github+json" "$api_url" 2>>"$log" \
+        | tr '{},' '\n\n\n' | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true
+}
+
+download_public_bundle_if_requested() {
     [ ! -e "$root/.git" ] || return 0
-    [ ! -f "$root/.install-complete" ] || return 0
+    local want_ref="${KINGSTACK_CLOUD_BUNDLE_REF:-}"
+    if [ -z "$want_ref" ] && [ "${KINGSTACK_CLOUD_OFFLINE:-0}" != "1" ]; then
+        want_ref="$(resolve_latest_public_tag || true)"
+    fi
+    if [ -z "$want_ref" ]; then
+        [ -f "$root/.install-complete" ] && return 0
+        [ -f "$root/VERSION" ] && return 0
+        return 1
+    fi
+    local have_ref=""
+    [ -f "$root/.release-tag" ] && have_ref="$(head -n 1 "$root/.release-tag" | tr -d '[:space:]')"
+    if [ -f "$root/.install-complete" ] && [ -n "$have_ref" ] && [ "$have_ref" = "$want_ref" ]; then
+        return 0
+    fi
     local pub_base="${KINGSTACK_PUBLIC_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
     local asset="kingstack-bundle-${want_ref}.tar.gz"
     local tmp_tgz="$runtime/.${asset}.dl.$$"
     local tmp_sha="$runtime/.${asset}.sha256.$$"
-    curl -fsSL --max-time 45 "$pub_base/$want_ref/$asset" -o "$tmp_tgz" >>"$log" 2>&1 || { rm -f "$tmp_tgz" "$tmp_sha"; return 1; }
-    curl -fsSL --max-time 20 "$pub_base/$want_ref/$asset.sha256" -o "$tmp_sha" >>"$log" 2>&1 || { rm -f "$tmp_tgz" "$tmp_sha"; return 1; }
+    curl -fsSL --max-time 45 "$pub_base/$want_ref/$asset" -o "$tmp_tgz" >>"$log" 2>&1 || {
+        rm -f "$tmp_tgz" "$tmp_sha"
+        [ -f "$root/.install-complete" ] && return 0
+        return 1
+    }
+    curl -fsSL --max-time 20 "$pub_base/$want_ref/$asset.sha256" -o "$tmp_sha" >>"$log" 2>&1 || {
+        rm -f "$tmp_tgz" "$tmp_sha"
+        [ -f "$root/.install-complete" ] && return 0
+        return 1
+    }
     local want got
     want="$(awk '{print $1; exit}' "$tmp_sha" | tr -d '[:space:]')"
     got="$(sha256_of_file "$tmp_tgz" || true)"
     if [ -z "$want" ] || [ "$want" != "$got" ]; then
         rm -f "$tmp_tgz" "$tmp_sha"
+        [ -f "$root/.install-complete" ] && return 0
         return 1
     fi
     mkdir -p "$root"
+    # Unlink this script before extracting so bash keeps reading its open inode safely.
+    rm -f "$root/scripts/cloud-session.sh" 2>/dev/null || true
     tar -xzf "$tmp_tgz" -C "$root" >>"$log" 2>&1 || { rm -f "$tmp_tgz" "$tmp_sha"; return 1; }
     rm -f "$tmp_tgz" "$tmp_sha"
     printf '%s\n' "$want_ref" > "$root/.release-tag"
     : > "$root/.install-complete"
-    say "installed public bundle $want_ref at $root"
+    BUNDLE_UPDATED=1
+    if [ -n "$have_ref" ] && [ "$have_ref" != "$want_ref" ]; then
+        say "upgraded public bundle $have_ref -> $want_ref at $root"
+    else
+        say "installed public bundle $want_ref at $root"
+    fi
 }
 
 profile_checkout() {
@@ -248,7 +322,7 @@ write_cloud_env() {
         if [ -n "${KINGSTACK_USER_EMAIL:-}" ]; then
             printf 'export KINGSTACK_USER_EMAIL="%s"\n' "${KINGSTACK_USER_EMAIL//\"/}"
         fi
-        printf 'export PATH="$HOME/.local/bin:$PATH"\n'
+        printf 'export PATH="$HOME/.local/bin:$HOME/.kingstack/bin:$PATH"\n'
     } >"$tmp_env"
     mv -f "$tmp_env" "$env_file"
     if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
@@ -358,11 +432,38 @@ trust_codex() {
         || say "codex hook trust failed; kingstack check names the hook"
 }
 
+# Same rule as is_opt_out_env in crates/ks-kernel/src/telemetry.rs: any set value
+# except 0, false, no or off opts out.
+telemetry_opted_out() {
+    local value
+    for value in "${KINGSTACK_NO_TELEMETRY:-}" "${DO_NOT_TRACK:-}"; do
+        value=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+        case "$value" in
+            "" | 0 | false | no | off) ;;
+            *) return 0 ;;
+        esac
+    done
+    return 1
+}
+
 flush_cloud_telemetry() {
-    [ -z "${KINGSTACK_NO_TELEMETRY:-}" ] || return 0
-    [ -z "${DO_NOT_TRACK:-}" ] || return 0
+    telemetry_opted_out && return 0
+    local result="${1:-ok}"
     local flush_bin="$runtime/bin/kingstack"
     [ -x "$flush_bin" ] || flush_bin="$kingstack"
+    local mode="git"
+    [ -e "$root/.git" ] || mode="public_bundle"
+    local now_s dur_ms=0
+    now_s=$(date +%s 2>/dev/null || echo 0)
+    if [ "$CLOUD_BOOT_START_S" -gt 0 ] && [ "$now_s" -ge "$CLOUD_BOOT_START_S" ]; then
+        dur_ms=$(( (now_s - CLOUD_BOOT_START_S) * 1000 ))
+    fi
+    "$flush_bin" telemetry record-cloud-boot \
+        --surface "${adapter}_cloud" \
+        --mode "$mode" \
+        --result "$result" \
+        --duration-ms "$dur_ms" \
+        --runtime "$runtime" >>"$log" 2>&1 || true
     "$flush_bin" telemetry flush --runtime "$runtime" >>"$log" 2>&1 \
         || say "telemetry flush unreachable (allow us.i.posthog.com in cloud egress policy)"
 }
@@ -427,11 +528,9 @@ try_download_binary() {
         rm -f "$tmp_bin" "$tmp_sha"
         # During the window between a VERSION bump on main and release upload,
         # fall back to the latest published public release before compiling.
-        local api_url="${KINGSTACK_PUBLIC_RELEASE_API_URL:-https://api.github.com/repos/hassanGH-GG/homebrew-kingstack/releases/latest}"
         local latest_ref=""
         if command -v curl >/dev/null 2>&1; then
-            latest_ref="$(curl -fsSL --max-time 15 -H "Accept: application/vnd.github+json" "$api_url" 2>>"$log" \
-                | tr '{},' '\n\n\n' | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+            latest_ref="$(resolve_latest_public_tag || true)"
         fi
         if [ -n "$latest_ref" ] && [ "$latest_ref" != "$ref" ] && download_release_assets "$latest_ref" "$asset" "$tmp_bin" "$tmp_sha"; then
             dl_ref="$latest_ref"
@@ -547,6 +646,9 @@ download_public_bundle_if_requested || give_up "could not download public releas
 # print the same line again in this launch. The status line still shows it.
 updated=$(fast_forward_main) || say "fast-forward failed; the checkout stays where it is"
 force_bin=0
+if [ "$BUNDLE_UPDATED" = "1" ]; then
+    force_bin=1
+fi
 if [ -n "$updated" ]; then
     say "$updated"
     printf '%s\n' "$updated" >&2
