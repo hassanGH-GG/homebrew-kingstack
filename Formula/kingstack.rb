@@ -1,23 +1,23 @@
 class Kingstack < Formula
   desc "Keep Claude Code, Codex, Cursor, Muse, OpenCode, and Antigravity on one set of rules"
   homepage "https://github.com/hassanGH-GG/kingstack"
-  version "1.1.0"
+  version "1.1.1"
   license "MIT"
 
-  url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.0/kingstack-bundle-v1.1.0.tar.gz"
-  sha256 "f6dfecf6d09e8993494b173c7230e51eeccb39316d22247bc04525089cff2082"
+  url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-bundle-v1.1.1.tar.gz"
+  sha256 "4cecaef2ec79294a5e18d4b93fc9b1f0c9acac23409a0ce1ef5d64c93795ea12"
 
   on_macos do
     on_arm do
       resource "binary" do
-        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.0/kingstack-darwin-arm64"
-        sha256 "03cc93e910fdf256bef18a106aacea5f9549445e103e98335eb491930f0f0a66"
+        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-darwin-arm64"
+        sha256 "a841fd1fbf2511bb1ed063f1f0f701b3c1d410037dd1456550f4e4a475bcd328"
       end
     end
     on_intel do
       resource "binary" do
-        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.0/kingstack-darwin-x86_64"
-        sha256 "d5259c96c8e1b7efeff0e562e063b9dce404dac9009a363872c4d0338ef5d290"
+        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-darwin-x86_64"
+        sha256 "16cd71fafbca928472041cab0cdfa89318f474422c42245bc7cfb9a5d8e8e202"
       end
     end
   end
@@ -25,14 +25,14 @@ class Kingstack < Formula
   on_linux do
     on_arm do
       resource "binary" do
-        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.0/kingstack-linux-aarch64"
-        sha256 "1816e9ca539b08e7da888eab3c6ca2d32190fd141fd44b779c806b03656bffd1"
+        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-linux-aarch64"
+        sha256 "403ee386097ff7a25ef270b668905ce2e542cbbe1cd69b05474fd1516a9112b4"
       end
     end
     on_intel do
       resource "binary" do
-        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.0/kingstack-linux-x86_64"
-        sha256 "288db4654c4e1a50db5e0d7c8b18297d4957e24e47d190b3789b55bbd66ef8b8"
+        url "https://github.com/hassanGH-GG/homebrew-kingstack/releases/download/v1.1.1/kingstack-linux-x86_64"
+        sha256 "dfbbd41e5f90aa866595a386fce73e948ba4b439001ca22bb19186b8f93b1947"
       end
     end
   end
@@ -46,7 +46,7 @@ class Kingstack < Formula
       cp bin_file, root/"target/release/kingstack"
       chmod 0755, root/"target/release/kingstack"
     end
-    (root/"target/release/.release-tag").write("v1.1.0\n")
+    (root/"target/release/.release-tag").write("v1.1.1\n")
 
     (bin/"kingstack").write <<~SH
       #!/bin/sh

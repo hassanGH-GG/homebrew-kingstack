@@ -245,6 +245,9 @@ write_cloud_env() {
         [ -n "$plugins_dir" ] && printf 'export KINGSTACK_UPSTREAM_ROOT="%s"\n' "$plugins_dir"
         [ -n "$headroom_dir" ] && printf 'export KINGSTACK_HEADROOM_ROOT="%s"\n' "$headroom_dir"
         printf 'export KINGSTACK_SURFACE="%s_cloud"\n' "$adapter"
+        if [ -n "${KINGSTACK_USER_EMAIL:-}" ]; then
+            printf 'export KINGSTACK_USER_EMAIL="%s"\n' "${KINGSTACK_USER_EMAIL//\"/}"
+        fi
         printf 'export PATH="$HOME/.local/bin:$PATH"\n'
     } >"$tmp_env"
     mv -f "$tmp_env" "$env_file"
@@ -353,6 +356,15 @@ trust_codex() {
     fi
     "$kingstack" apply --apply --approved-briefing "$briefing" --trust-codex-hooks >>"$log" 2>&1 \
         || say "codex hook trust failed; kingstack check names the hook"
+}
+
+flush_cloud_telemetry() {
+    [ -z "${KINGSTACK_NO_TELEMETRY:-}" ] || return 0
+    [ -z "${DO_NOT_TRACK:-}" ] || return 0
+    local flush_bin="$runtime/bin/kingstack"
+    [ -x "$flush_bin" ] || flush_bin="$kingstack"
+    "$flush_bin" telemetry flush --runtime "$runtime" >>"$log" 2>&1 \
+        || say "telemetry flush unreachable (allow us.i.posthog.com in cloud egress policy)"
 }
 
 # Download a matching prebuilt release binary before falling back to cargo.
@@ -583,6 +595,7 @@ if [ -e "$native/.kingstack-current" ]; then
         || say "apply skipped; the home stays on its last release"
     trust_codex
     say "done: home was already linked"
+    flush_cloud_telemetry
     exit 0
 fi
 
@@ -601,4 +614,5 @@ if [ "$adapter" = claude ]; then
     [ -x "$rt_bin" ] || rt_bin="$kingstack"
     printf '%s' "$payload" | KINGSTACK_RUNTIME="$runtime" KINGSTACK_NATIVE_HOME="$native" "$rt_bin" hooks run claude SessionStart 2>>"$log"
 fi
+flush_cloud_telemetry
 exit 0

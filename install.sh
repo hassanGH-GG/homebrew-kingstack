@@ -26,7 +26,7 @@ PUBLIC_RELEASE_REPO="${KINGSTACK_PUBLIC_RELEASE_REPO:-hassanGH-GG/homebrew-kings
 PUBLIC_RELEASE_BASE="${KINGSTACK_PUBLIC_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
 DEST="${KINGSTACK_INSTALL_ROOT:-$HOME/.kingstack}"
 # The release workflow stamps the tag into its copy of this script.
-REF="${KINGSTACK_REF:-v1.1.0}"
+REF="${KINGSTACK_REF:-v1.1.1}"
 UNSTAMPED_REF="@PINNED_"
 UNSTAMPED_REF="${UNSTAMPED_REF}REF@"
 INSTALL_MODE="${KINGSTACK_INSTALL_MODE:-bundle}"
