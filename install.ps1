@@ -1,5 +1,5 @@
 param(
-    [string]$Ref = "v1.0.1",
+    [string]$Ref = "v1.1.0",
     [string]$InstallRoot = (Join-Path $env:USERPROFILE ".kingstack"),
     [switch]$DryRun
 )

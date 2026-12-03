@@ -10,7 +10,7 @@
 
 Keep Claude Code, Codex, Cursor, Grok, Muse, OpenCode, and Antigravity on one set of rules, hooks, skills, and Headroom memory compression.
 
-Latest public release: **v1.0.1**
+Latest public release: **v1.1.0**
 
 ## Install
 
@@ -37,10 +37,10 @@ irm https://raw.githubusercontent.com/hassanGH-GG/homebrew-kingstack/main/instal
 
 ### Cloud sessions (Claude Code, Cursor, Codex)
 
-Zero-auth containers can download `kingstack-bundle-v1.0.1.tar.gz` and the static Linux musl binary directly from [releases](https://github.com/hassanGH-GG/homebrew-kingstack/releases/tag/v1.0.1) using `cloud-session.sh`.
+Zero-auth containers can download `kingstack-bundle-v1.1.0.tar.gz` and the static Linux musl binary directly from [releases](https://github.com/hassanGH-GG/homebrew-kingstack/releases/tag/v1.1.0) using `cloud-session.sh`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hassanGH-GG/homebrew-kingstack/main/install.sh | bash -s -- --bundle --ref v1.0.1
+curl -fsSL https://raw.githubusercontent.com/hassanGH-GG/homebrew-kingstack/main/install.sh | bash -s -- --bundle --ref v1.1.0
 ```
 
 ## Check and link a native home

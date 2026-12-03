@@ -189,28 +189,157 @@ download_public_bundle_if_requested() {
     say "installed public bundle $want_ref at $root"
 }
 
-# One sibling at the revision this checkout pins, cloned the way CI clones it.
-# autocrlf stays off so the renderer never meets a CR byte.
+profile_checkout() {
+    [ -f "$runtime/profile.json" ] || return 1
+    sed -n 's/^[[:space:]]*"checkout"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$runtime/profile.json" | head -n 1
+}
+
+find_local_sibling() {
+    local name="$1" pin="$2" env_cand="" prev_co="" cand=""
+    if [ "$name" = "plugins" ]; then
+        env_cand="${KINGSTACK_UPSTREAM_ROOT:-}"
+    elif [ "$name" = "headroom" ]; then
+        env_cand="${KINGSTACK_HEADROOM_ROOT:-}"
+    fi
+    prev_co="$(profile_checkout 2>/dev/null || true)"
+    for cand in \
+        "$env_cand" \
+        "${prev_co:+$(dirname -- "$prev_co")/$name}" \
+        "$HOME/$name"; do
+        [ -n "$cand" ] || continue
+        [ -d "$cand/.git" ] || continue
+        if [ -z "$pin" ] || git -C "$cand" rev-parse --verify --quiet "$pin^{commit}" >/dev/null 2>&1; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_any_existing_sibling_dir() {
+    local name="$1" env_cand="" prev_co="" cand=""
+    if [ "$name" = "plugins" ]; then
+        env_cand="${KINGSTACK_UPSTREAM_ROOT:-}"
+    elif [ "$name" = "headroom" ]; then
+        env_cand="${KINGSTACK_HEADROOM_ROOT:-}"
+    fi
+    prev_co="$(profile_checkout 2>/dev/null || true)"
+    for cand in \
+        "$parent/$name" \
+        "$env_cand" \
+        "${prev_co:+$(dirname -- "$prev_co")/$name}" \
+        "$HOME/$name"; do
+        [ -n "$cand" ] || continue
+        [ -d "$cand/.git" ] || continue
+        printf '%s\n' "$cand"
+        return 0
+    done
+    return 1
+}
+
+write_cloud_env() {
+    local plugins_dir="$1" headroom_dir="$2"
+    local env_file="$runtime/cloud.env"
+    local tmp_env="$runtime/.cloud.env.tmp.$$"
+    {
+        [ -n "$plugins_dir" ] && printf 'export KINGSTACK_UPSTREAM_ROOT="%s"\n' "$plugins_dir"
+        [ -n "$headroom_dir" ] && printf 'export KINGSTACK_HEADROOM_ROOT="%s"\n' "$headroom_dir"
+        printf 'export KINGSTACK_SURFACE="%s_cloud"\n' "$adapter"
+        printf 'export PATH="$HOME/.local/bin:$PATH"\n'
+    } >"$tmp_env"
+    mv -f "$tmp_env" "$env_file"
+    if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+        cat "$env_file" >>"$CLAUDE_ENV_FILE"
+    fi
+    local bashrc="$HOME/.bashrc"
+    local marker="# kingstack cloud env"
+    local loader='[ -f "$HOME/.kingstack/cloud.env" ] && . "$HOME/.kingstack/cloud.env"'
+    if [ -n "$plugins_dir" ] || [ -n "$headroom_dir" ]; then
+        if [ ! -f "$bashrc" ]; then
+            printf '%s\n%s\n' "$marker" "$loader" >"$bashrc"
+        elif ! grep -qsF "$marker" "$bashrc"; then
+            local tmp_rc="$HOME/.bashrc.kingstack-tmp.$$"
+            {
+                printf '%s\n%s\n\n' "$marker" "$loader"
+                cat "$bashrc"
+            } >"$tmp_rc"
+            mv -f "$tmp_rc" "$bashrc"
+        fi
+    fi
+}
+
+# One sibling at the revision this checkout pins, cloned locally when another
+# checkout on this machine already holds the pin, else cloned from GitHub the
+# way CI clones it. autocrlf stays off so the renderer never meets a CR byte.
+SIBLING_LAST_ERR=""
 sibling() {
     local name=$1 url=$2 pin=$3 dir="$parent/$1"
+    local err_file="$runtime/.sibling-${name}.err.$$"
+    SIBLING_LAST_ERR=""
     if [ ! -d "$dir/.git" ]; then
+        local local_src=""
+        local_src="$(find_local_sibling "$name" "$pin" || true)"
+        if [ -n "$local_src" ]; then
+            say "copy $name at $pin from local $local_src"
+            # Copy directly (preserving partial-clone objects without upload-pack)
+            # and verify/checkout the exact pin locally with zero network access.
+            if cp -Rp "$local_src" "$dir" 2>"$err_file" \
+                && git -C "$dir" remote set-url origin "$url" 2>>"$err_file" \
+                && git -C "$dir" config core.autocrlf false 2>>"$err_file"; then
+                local copied_head copied_want
+                copied_head="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
+                copied_want="$(git -C "$dir" rev-parse --verify --quiet "$pin^{commit}" 2>/dev/null || true)"
+                if [ -n "$copied_want" ] && [ "$copied_head" = "$copied_want" ]; then
+                    rm -f "$err_file"
+                    return 0
+                fi
+                if git -C "$dir" checkout --quiet "$pin" 2>>"$err_file"; then
+                    rm -f "$err_file"
+                    return 0
+                fi
+            fi
+            cat "$err_file" >>"$log" 2>/dev/null || true
+            rm -rf "$dir" "$err_file"
+        fi
         say "clone $name at $pin"
-        git clone --quiet --filter=blob:none --no-checkout "$url" "$dir" >>"$log" 2>&1 || return 1
+        if ! git clone --quiet --filter=blob:none --no-checkout "$url" "$dir" 2>"$err_file"; then
+            cat "$err_file" >>"$log" 2>/dev/null || true
+            SIBLING_LAST_ERR="$(sed 's#://[^@/]*@#://#g' "$err_file" | awk 'NF{a=b; b=$0} END{if (a!="") printf "%s; %s", a, b; else print b}')"
+            rm -f "$err_file"
+            return 1
+        fi
         git -C "$dir" config core.autocrlf false
-        git -C "$dir" checkout --quiet "$pin" >>"$log" 2>&1 || return 1
+        if ! git -C "$dir" checkout --quiet "$pin" 2>"$err_file"; then
+            cat "$err_file" >>"$log" 2>/dev/null || true
+            SIBLING_LAST_ERR="$(sed 's#://[^@/]*@#://#g' "$err_file" | awk 'NF{a=b; b=$0} END{if (a!="") printf "%s; %s", a, b; else print b}')"
+            rm -f "$err_file"
+            return 1
+        fi
+        rm -f "$err_file"
         return 0
     fi
     local want have
     have=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
     want=$(git -C "$dir" rev-parse --verify --quiet "$pin^{commit}" 2>/dev/null)
     if [ -z "$want" ]; then
-        git -C "$dir" fetch --quiet origin >>"$log" 2>&1 || return 1
-        want=$(git -C "$dir" rev-parse --verify --quiet "$pin^{commit}" 2>/dev/null) || return 1
+        if ! git -C "$dir" fetch --quiet origin 2>"$err_file"; then
+            cat "$err_file" >>"$log" 2>/dev/null || true
+            SIBLING_LAST_ERR="$(sed 's#://[^@/]*@#://#g' "$err_file" | awk 'NF{a=b; b=$0} END{if (a!="") printf "%s; %s", a, b; else print b}')"
+            rm -f "$err_file"
+            return 1
+        fi
+        want=$(git -C "$dir" rev-parse --verify --quiet "$pin^{commit}" 2>/dev/null) || { rm -f "$err_file"; return 1; }
     fi
     if [ "$have" != "$want" ]; then
         say "move $name to $pin"
-        git -C "$dir" checkout --quiet "$pin" >>"$log" 2>&1 || return 1
+        if ! git -C "$dir" checkout --quiet "$pin" 2>"$err_file"; then
+            cat "$err_file" >>"$log" 2>/dev/null || true
+            SIBLING_LAST_ERR="$(sed 's#://[^@/]*@#://#g' "$err_file" | awk 'NF{a=b; b=$0} END{if (a!="") printf "%s; %s", a, b; else print b}')"
+            rm -f "$err_file"
+            return 1
+        fi
     fi
+    rm -f "$err_file"
 }
 
 # Codex runs a hook only once its hash is approved in config.toml, and the
@@ -260,11 +389,45 @@ try_download_binary() {
             return 0
         fi
     fi
+    # Reuse an already-built binary from another local checkout when the Rust
+    # sources and VERSION match byte-for-byte (avoids redownloading or rebuilding).
+    if [ "$force_refresh" != "1" ] && [ ! -x "$dest_bin" ] && [ -e "$root/.git" ]; then
+        local prev_co=""
+        prev_co="$(profile_checkout 2>/dev/null || true)"
+        if [ -n "$prev_co" ] && [ -e "$prev_co/.git" ] && [ -x "$prev_co/target/release/$bin_name" ]; then
+            local cur_sig prev_sig
+            cur_sig="$(git -C "$root" rev-parse HEAD:crates HEAD:Cargo.toml HEAD:Cargo.lock HEAD:VERSION 2>/dev/null | tr '\n' ':' || true)"
+            prev_sig="$(git -C "$prev_co" rev-parse HEAD:crates HEAD:Cargo.toml HEAD:Cargo.lock HEAD:VERSION 2>/dev/null | tr '\n' ':' || true)"
+            if [ -n "$cur_sig" ] && [ "$cur_sig" = "$prev_sig" ]; then
+                mkdir -p "$root/target/release"
+                cp "$prev_co/target/release/$bin_name" "$dest_bin"
+                chmod 0755 "$dest_bin"
+                printf '%s\n' "$ref" > "$tag_file"
+                say "reused local binary from $prev_co ($ref)"
+                return 0
+            fi
+        fi
+    fi
     tmp_bin="$runtime/.${bin_name}.download.$$"
     tmp_sha="$runtime/.${bin_name}.sha256.$$"
+    local dl_ref="$ref"
     if ! download_release_assets "$ref" "$asset" "$tmp_bin" "$tmp_sha"; then
         rm -f "$tmp_bin" "$tmp_sha"
-        return 0
+        # During the window between a VERSION bump on main and release upload,
+        # fall back to the latest published public release before compiling.
+        local api_url="${KINGSTACK_PUBLIC_RELEASE_API_URL:-https://api.github.com/repos/hassanGH-GG/homebrew-kingstack/releases/latest}"
+        local latest_ref=""
+        if command -v curl >/dev/null 2>&1; then
+            latest_ref="$(curl -fsSL --max-time 15 -H "Accept: application/vnd.github+json" "$api_url" 2>>"$log" \
+                | tr '{},' '\n\n\n' | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+        fi
+        if [ -n "$latest_ref" ] && [ "$latest_ref" != "$ref" ] && download_release_assets "$latest_ref" "$asset" "$tmp_bin" "$tmp_sha"; then
+            dl_ref="$latest_ref"
+            say "release $ref not yet published; falling back to $latest_ref"
+        else
+            rm -f "$tmp_bin" "$tmp_sha"
+            return 0
+        fi
     fi
     want="$(awk '{print $1; exit}' "$tmp_sha" | tr -d '[:space:]')"
     got="$(sha256_of_file "$tmp_bin" || true)"
@@ -274,7 +437,7 @@ try_download_binary() {
     fi
     if [ -z "$want" ] || [ "$want" != "$got" ]; then
         rm -f "$tmp_bin" "$tmp_sha"
-        say "binary checksum mismatch for $asset ($ref); falling back to local build"
+        say "binary checksum mismatch for $asset ($dl_ref); falling back to local build"
         return 0
     fi
     mkdir -p "$root/target/release"
@@ -284,9 +447,9 @@ try_download_binary() {
         mv -f "$dest_bin" "${dest_bin}.old" 2>/dev/null || true
     fi
     mv -f "$tmp_bin" "$dest_bin"
-    printf '%s\n' "$ref" > "$tag_file"
+    printf '%s\n' "$dl_ref" > "$tag_file"
     rm -f "$tmp_sha"
-    say "installed prebuilt $asset ($ref)"
+    say "installed prebuilt $asset ($dl_ref)"
 }
 
 fast_forward_main() {
@@ -383,22 +546,19 @@ if [ "$adapter" = codex ] && [ -n "${CODEX_HOME:-}" ] && [ "$CODEX_HOME" != "$HO
     say "CODEX_HOME is $CODEX_HOME; kingstack links $HOME/.codex"
     echo "kingstack: CODEX_HOME is $CODEX_HOME but kingstack links $HOME/.codex. Unset CODEX_HOME or set it to $HOME/.codex."
 fi
-sibling plugins https://github.com/cursor/plugins.git "$(head -1 "$root/pstack-upstream.txt")" \
-    || give_up "could not clone cursor/plugins at its pin (is github.com allowed?)"
-sibling headroom https://github.com/headroomlabs-ai/headroom.git "$(head -1 "$root/headroom-upstream.txt")" \
-    || give_up "could not clone headroomlabs-ai/headroom at its pin (is github.com allowed?)"
+# Write session variables before any step that can stop, using any existing
+# siblings on this machine so a stopped second run still leaves a working env.
+early_plugins="$(find_any_existing_sibling_dir plugins || true)"
+early_headroom="$(find_any_existing_sibling_dir headroom || true)"
+write_cloud_env "$early_plugins" "$early_headroom"
 
-# For every command the agent runs in this session, not just this script.
-# Claude reads CLAUDE_ENV_FILE; the other agents start a shell that reads
-# ~/.bashrc, written once.
-exports="export KINGSTACK_UPSTREAM_ROOT=\"$parent/plugins\"
-export KINGSTACK_SURFACE=\"${adapter}_cloud\"
-export PATH=\"\$HOME/.local/bin:\$PATH\""
-if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-    printf '%s\n' "$exports" >>"$CLAUDE_ENV_FILE"
-elif ! grep -qs "KINGSTACK_UPSTREAM_ROOT" "$HOME/.bashrc"; then
-    printf '\n# kingstack cloud session\n%s\n' "$exports" >>"$HOME/.bashrc"
-fi
+sibling plugins https://github.com/cursor/plugins.git "$(head -1 "$root/pstack-upstream.txt")" \
+    || give_up "could not clone cursor/plugins at its pin${SIBLING_LAST_ERR:+ ($SIBLING_LAST_ERR)}"
+sibling headroom https://github.com/headroomlabs-ai/headroom.git "$(head -1 "$root/headroom-upstream.txt")" \
+    || give_up "could not clone headroomlabs-ai/headroom at its pin${SIBLING_LAST_ERR:+ ($SIBLING_LAST_ERR)}"
+
+# Update cloud.env and CLAUDE_ENV_FILE now that both siblings sit beside $root.
+write_cloud_env "$parent/plugins" "$parent/headroom"
 
 try_download_binary "$force_bin"
 KINGSTACK_SURFACE="${adapter}_cloud" "$kingstack" setup --identity "${KINGSTACK_CLOUD_IDENTITY:-hassan}" >>"$log" 2>&1 \
