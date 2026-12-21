@@ -10,7 +10,7 @@
 
 Keep Claude Code, Codex, Cursor, Grok, Muse, OpenCode, and Antigravity on one set of rules, hooks, skills, and Headroom memory compression.
 
-Latest public release: **v1.5.0**
+Latest public release: **v1.5.1**
 
 ## Install
 
