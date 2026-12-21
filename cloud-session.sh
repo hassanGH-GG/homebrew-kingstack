@@ -111,7 +111,7 @@ asset_api_url() {
 
 download_release_assets() {
     local ref="$1" asset="$2" out_bin="$3" out_sha="$4"
-    local base="${KINGSTACK_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/kingstack/releases/download}"
+    local base="${KINGSTACK_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
     local pub_base="${KINGSTACK_PUBLIC_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
     local token=""
     token="$(read_github_token || true)"
@@ -210,6 +210,27 @@ resolve_latest_public_tag() {
         | tr '{},' '\n\n\n' | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true
 }
 
+# The public bundle leaves out core/owners. Copy the owner's files from the
+# private repo at this bundle's tag into the place setup reads them from.
+fetch_owner_files() {
+    local seeds="$root/core/owners/hassan" ref="main" token="" name tmp
+    [ -f "$root/.release-tag" ] && ref="$(head -n 1 "$root/.release-tag" | tr -d '[:space:]')"
+    token="$(read_github_token || true)"
+    for name in identity.md mcp-servers.json; do
+        if [ -f "$runtime/owner/$name" ] || [ -f "$seeds/$name" ]; then continue; fi
+        [ -n "$token" ] && command -v curl >/dev/null 2>&1 || return 1
+        mkdir -p "$seeds"
+        tmp="$seeds/.$name.$$"
+        if ! curl -fsSL --max-time 20 -H "Authorization: Bearer $token" -H "Accept: application/vnd.github.raw+json" \
+            "https://api.github.com/repos/hassanGH-GG/kingstack/contents/core/owners/hassan/$name?ref=$ref" -o "$tmp" >>"$log" 2>&1; then
+            rm -f "$tmp"
+            return 1
+        fi
+        chmod 0600 "$tmp"
+        mv -f "$tmp" "$seeds/$name"
+    done
+}
+
 download_public_bundle_if_requested() {
     [ ! -e "$root/.git" ] || return 0
     local want_ref="${KINGSTACK_CLOUD_BUNDLE_REF:-}"
@@ -249,10 +270,17 @@ download_public_bundle_if_requested() {
         return 1
     fi
     mkdir -p "$root"
+    # Set again only after every step below, so a stopped upgrade runs again next session.
+    rm -f "$root/.install-complete"
     # Unlink this script before extracting so bash keeps reading its open inode safely.
     rm -f "$root/scripts/cloud-session.sh" 2>/dev/null || true
     tar -xzf "$tmp_tgz" -C "$root" >>"$log" 2>&1 || { rm -f "$tmp_tgz" "$tmp_sha"; return 1; }
     rm -f "$tmp_tgz" "$tmp_sha"
+    # Bundles up to v1.2.0 carried these private folders, and extracting removes nothing.
+    rm -rf "${root:?}/core/drivers" "${root:?}/core/grok" "${root:?}/core/owners" "${root:?}/core/templates" >>"$log" 2>&1 || {
+        say "could not remove the private folders an older bundle left under $root/core"
+        return 1
+    }
     printf '%s\n' "$want_ref" > "$root/.release-tag"
     : > "$root/.install-complete"
     BUNDLE_UPDATED=1
@@ -675,7 +703,12 @@ sibling headroom https://github.com/headroomlabs-ai/headroom.git "$(head -1 "$ro
 write_cloud_env "$parent/plugins" "$parent/headroom"
 
 try_download_binary "$force_bin"
-KINGSTACK_SURFACE="${adapter}_cloud" "$kingstack" setup --identity "${KINGSTACK_CLOUD_IDENTITY:-hassan}" >>"$log" 2>&1 \
+identity="${KINGSTACK_CLOUD_IDENTITY:-hassan}"
+if [ "$identity" = hassan ] && ! fetch_owner_files; then
+    say "the public bundle carries no owner files and KINGSTACK_GITHUB_TOKEN could not read them from the private repo; set up as personal"
+    identity=personal
+fi
+KINGSTACK_SURFACE="${adapter}_cloud" "$kingstack" setup --identity "$identity" >>"$log" 2>&1 \
     || give_up "kingstack setup failed"
 # The SessionStart hook reads this to warn when a cached container's checkout
 # falls behind main, and to name this provider's rebuild step.

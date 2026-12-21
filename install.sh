@@ -21,15 +21,15 @@ set -euo pipefail
 CUSTOM_REPO="${KINGSTACK_REPO:+1}"
 KINGSTACK_REPO="${KINGSTACK_REPO:-https://github.com/hassanGH-GG/kingstack.git}"
 PLUGINS_REPO="${KINGSTACK_PLUGINS_REPO:-https://github.com/cursor/plugins.git}"
-RELEASE_BASE="${KINGSTACK_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/kingstack/releases/download}"
+RELEASE_BASE="${KINGSTACK_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
 PUBLIC_RELEASE_REPO="${KINGSTACK_PUBLIC_RELEASE_REPO:-hassanGH-GG/homebrew-kingstack}"
 PUBLIC_RELEASE_BASE="${KINGSTACK_PUBLIC_RELEASE_BASE_URL:-https://github.com/hassanGH-GG/homebrew-kingstack/releases/download}"
 DEST="${KINGSTACK_INSTALL_ROOT:-$HOME/.kingstack}"
 # The release workflow stamps the tag into its copy of this script.
-REF="${KINGSTACK_REF:-@PINNED_REF@}"
+REF="${KINGSTACK_REF:-v1.4.1}"
 UNSTAMPED_REF="@PINNED_"
 UNSTAMPED_REF="${UNSTAMPED_REF}REF@"
-INSTALL_MODE="${KINGSTACK_INSTALL_MODE:-auto}"
+INSTALL_MODE="${KINGSTACK_INSTALL_MODE:-bundle}"
 DRY_RUN=0
 UPSTREAMS_ONLY=0
 
