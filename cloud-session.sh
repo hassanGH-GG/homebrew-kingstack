@@ -3,11 +3,9 @@
 # and that provider's linked home. The argument names the provider:
 #
 #   bash scripts/cloud-session.sh claude   # ~/.claude (the default)
-#   bash scripts/cloud-session.sh cursor   # ~/.cursor
 #   bash scripts/cloud-session.sh codex    # ~/.codex
 #
-# In this repo, .claude/settings.json runs it on SessionStart and
-# .cursor/environment.json runs it as Cursor's install step. A Codex
+# In this repo, .claude/settings.json runs it on SessionStart. A Codex
 # environment, or a cloud session on any other repo, runs it through the setup
 # paste in docs/CLOUD.md, which clones this checkout first (or downloads the
 # public zero-auth bundle from hassanGH-GG/homebrew-kingstack).
@@ -16,8 +14,7 @@
 # which is why the unit suite there printed 144 identical failures and why no
 # home was ever linked. Off the cloud it exits at once: a local machine links
 # its homes with `kingstack activate`, never from a hook. Only the named
-# provider's home is linked, because Cursor also reads ~/.claude/skills and
-# ~/.codex/skills and would load every skill twice.
+# provider's home is linked.
 #
 # stdout is what Claude adds to the session's context, so it carries little:
 # kingstack's own SessionStart document when this run linked ~/.claude, one
@@ -30,9 +27,9 @@ set -uo pipefail
 adapter=${1:-claude}
 case "$adapter" in
     claude) on_cloud=$([ "${CLAUDE_CODE_REMOTE:-}" = true ] && echo 1) ;;
-    cursor|codex) on_cloud="" ;;
+    codex) on_cloud="" ;;
     *)
-        echo "kingstack cloud setup: unknown provider '$adapter' (claude, cursor or codex)" >&2
+        echo "kingstack cloud setup: unknown provider '$adapter' (claude or codex)" >&2
         exit 0
         ;;
 esac

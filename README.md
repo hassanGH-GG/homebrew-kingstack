@@ -2,15 +2,15 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/kingstack-banner-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/logo/kingstack-banner-light.svg">
-    <img alt="Kingstack — One native binary. Seven coding agents." src="assets/logo/kingstack-banner-dark.svg" width="720">
+    <img alt="Kingstack — One native binary. Six coding agents." src="assets/logo/kingstack-banner-dark.svg" width="720">
   </picture>
 </p>
 
 # kingstack
 
-Keep Claude Code, Codex, Cursor, Grok, Muse, OpenCode, and Antigravity on one set of rules, hooks, skills, and Headroom memory compression.
+Keep Claude Code, Codex, Grok, Muse, OpenCode, and Antigravity on one set of rules, hooks, skills, and Headroom memory compression.
 
-Latest public release: **v1.5.1**
+Latest public release: **v1.6.0**
 
 ## Install
 
